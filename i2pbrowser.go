@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/go-i2p/go-i2ptunnel-config/i2pconv"
 	embedding "github.com/go-i2p/go-i2ptunnel/lib/embedding"
@@ -63,7 +64,7 @@ func (i *I2PBrowser) Start() error {
 	}
 	// TOCTOU: if the port is grabbed between Close and Start, treat that the
 	// same as the probe-failure case above (another I2P proxy is now listening).
-	startErr := i.Tunnel.Start()
+	startErr := i.startTunnel()
 	if startErr != nil {
 		var opErr *net.OpError
 		if errors.As(startErr, &opErr) && isAddrInUse(opErr) {
@@ -72,6 +73,21 @@ func (i *I2PBrowser) Start() error {
 			return nil
 		}
 		return startErr
+	}
+	return nil
+}
+
+// startTunnel starts the tunnel in the background, since its Start only returns
+// when the tunnel stops, and waits until it is running.
+func (i *I2PBrowser) startTunnel() error {
+	stopped := make(chan error, 1)
+	go func() { stopped <- i.Tunnel.Start() }()
+	for !i.Tunnel.IsRunning() {
+		select {
+		case err := <-stopped:
+			return err
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	return nil
 }
